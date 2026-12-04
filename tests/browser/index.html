@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>KeyChain browser tests</title>
+    <style>
+        body {
+            max-width: 48rem;
+            margin: 0 auto;
+            padding: 2rem 1.25rem;
+            color: #17191c;
+            font: 1rem/1.6 "Segoe UI", Helvetica, Arial, sans-serif;
+        }
+
+        #test-summary.pass {
+            color: #2d6a4f;
+        }
+
+        #test-summary.fail {
+            color: #9b2c2c;
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <h1>KeyChain browser tests</h1>
+        <p id="test-summary" role="status" aria-live="polite">Loading tests…</p>
+        <ul id="test-results"></ul>
+    </main>
+
+    <script src="test-harness.js"></script>
+    <script src="slice-0.test.js"></script>
+</body>
+
+</html>

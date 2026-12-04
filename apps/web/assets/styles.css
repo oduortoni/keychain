@@ -1,0 +1,133 @@
+:root {
+    --paper: #fbfaf7;
+    --ink: #17191c;
+    --muted: #5d636b;
+    --rule: #d8d6cf;
+    --tint: #f1efe9;
+    --accent: #1f4e79;
+    --ok: #2d6a4f;
+    --bad: #9b2c2c;
+    --sans: "Avenir Next", "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 1.05rem/1.65 var(--sans);
+}
+
+.page {
+    max-width: 38rem;
+    margin: 0 auto;
+    padding: 3rem 1.25rem 5rem;
+}
+
+.page-header {
+    margin-bottom: 2rem;
+}
+
+h1 {
+    font-size: 2rem;
+    margin: 0 0 .5rem;
+}
+
+h2 {
+    font-size: 1.2rem;
+    margin: 0 0 .5rem;
+}
+
+.lede {
+    color: var(--muted);
+    margin: 0;
+}
+
+.breadcrumb {
+    font-size: .9rem;
+    color: var(--muted);
+    margin: 0 0 .75rem;
+}
+
+.card {
+    background: #fff;
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.primary-button,
+.secondary-button {
+    display: inline-block;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    padding: .7rem 1.1rem;
+    font: 600 1rem var(--sans);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.primary-button {
+    background: var(--accent);
+    color: #fff;
+}
+
+.secondary-button {
+    background: #fff;
+    color: var(--accent);
+}
+
+.primary-button:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+}
+
+.status {
+    min-height: 1.5rem;
+    margin: 1rem 0 0;
+    color: var(--muted);
+}
+
+.status.success {
+    color: var(--ok);
+}
+
+.status.error {
+    color: var(--bad);
+}
+
+.account-address {
+    font: .95rem/1.5 var(--mono);
+    word-break: break-all;
+    background: var(--tint);
+    border-radius: 6px;
+    padding: .8rem;
+}
+
+.mono {
+    font-family: var(--mono);
+}
+
+.detail-list {
+    margin: 0;
+}
+
+.detail-list dt {
+    font: 600 .9rem var(--sans);
+    color: var(--muted);
+    margin-top: .8rem;
+}
+
+.detail-list dd {
+    margin: .1rem 0 0;
+}
+
+.error-message {
+    color: var(--bad);
+    font-weight: 600;
+}
