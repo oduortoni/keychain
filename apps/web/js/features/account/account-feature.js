@@ -12,7 +12,7 @@
     return Object.freeze({
       routes: [
         {
-          path: "/",
+          path: "/account",
           view: function (context) {
             return views.renderCreateAccountView(
               accountService,

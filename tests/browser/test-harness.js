@@ -62,8 +62,15 @@
   }
 
   function createIsolatedAccountService() {
+    const storage = createMemoryStorage();
+    const cryptoService = global.KeyChain.createCryptoService();
+    const keystoreService = global.KeyChain.createKeystoreService(
+      cryptoService,
+      { storage: storage }
+    );
     const registry = global.KeyChain.createLocalAccountRegistry(
-      createMemoryStorage()
+      keystoreService,
+      { storage: storage }
     );
     return global.KeyChain.createAccountService(registry);
   }

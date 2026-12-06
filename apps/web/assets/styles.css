@@ -82,6 +82,25 @@ h2 {
     color: var(--accent);
 }
 
+form {
+    display: grid;
+    gap: .55rem;
+}
+
+input,
+textarea {
+    width: 100%;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: .65rem;
+    color: var(--ink);
+    font: inherit;
+}
+
+textarea {
+    resize: vertical;
+}
+
 .primary-button:disabled {
     opacity: .6;
     cursor: not-allowed;

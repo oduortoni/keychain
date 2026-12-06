@@ -1,94 +1,99 @@
-/**
- * Local account registry for Slice 0.
+/*
+ * Local account registry
  *
- * This is an emulated account registry. It stores accounts in this browser's
- * localStorage. It implements the same contract that a future KeyChain node
- * will implement.
+ * Account-service contract:
+ *   registry.create(passphrase) -> Promise<Account>
+ *   registry.get(accountId) -> Promise<Account>
+ *   registry.exists(accountId) -> Promise<boolean>
  *
- * This implementation is intentionally simple. It is not production-ready
- * cryptography, consensus, or secure key management.
+ * Account:
+ *   { accountId, address, status, createdAt }
+ *
+ * The registry requires a keystore service. It creates a wallet and uses its
+ * Ed25519-derived address as the account ID while keeping account metadata
+ * separate from encrypted wallet storage.
  */
 (function initLocalAccountRegistry(global) {
   "use strict";
 
-  const STORAGE_KEY = "keychain.slice0.accounts";
+  const STORAGE_KEY = "keychain.slice1.accounts";
 
-  function readAccounts(storage) {
-    const raw = storage.getItem(STORAGE_KEY);
+  function createLocalAccountRegistry(keystoreService, options) {
+    if (!keystoreService) {
+      throw new Error("A keystore service is required.");
+    }
+    options = options || {};
+    const storage = options.storage || global.localStorage;
+    if (!storage) throw new Error("Account registry storage is unavailable.");
 
-    if (!raw) {
-      return {};
+    function loadAll() {
+      const raw = storage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      try {
+        const parsed = JSON.parse(raw);
+        if (
+          !Array.isArray(parsed) ||
+          parsed.some(r =>
+            !r || typeof r.accountId !== "string" ||
+            typeof r.address !== "string" || typeof r.createdAt !== "string"
+          )
+        ) {
+          throw new Error("Stored account data has an unsupported format.");
+        }
+        return parsed;
+      } catch (e) {
+        throw new Error("Stored account data is invalid.", { cause: e });
+      }
     }
 
-    try {
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch (error) {
-      return {};
-    }
-  }
-
-  function writeAccounts(storage, accounts) {
-    storage.setItem(STORAGE_KEY, JSON.stringify(accounts));
-  }
-
-  function createAccountId(cryptoProvider) {
-    const bytes = new Uint8Array(32);
-
-    if (!cryptoProvider || !cryptoProvider.getRandomValues) {
-      throw new Error("Secure randomness is not available in this browser.");
+    function saveAll(records) {
+      storage.setItem(STORAGE_KEY, JSON.stringify(records));
     }
 
-    cryptoProvider.getRandomValues(bytes);
+    function toAccount(record) {
+      return Object.freeze({
+        accountId: record.accountId,
+        address: record.address,
+        status: record.status,
+        createdAt: record.createdAt
+      });
+    }
 
-    return Array.from(bytes)
-      .map(function (byte) {
-        return byte.toString(16).padStart(2, "0");
-      })
-      .join("");
-  }
+    async function create(passphrase) {
+      if (typeof passphrase !== "string" || passphrase.length < 1) {
+        throw new Error(
+          "Account creation requires a passphrase."
+        );
+      }
 
-  function createLocalAccountRegistry(storage) {
-    const accountStorage = storage || global.localStorage;
-
-    async function create() {
-      const accounts = readAccounts(accountStorage);
-      const accountId = createAccountId(global.crypto);
-
-      const account = {
-        accountId: accountId,
-        address: accountId,
+      const wallet = await keystoreService.keystore_create(passphrase, "Account wallet");
+      const accountId = wallet.addressHex;
+      const records = loadAll();
+      if (records.some(r => r.accountId === accountId)) {
+        return toAccount(records.find(r => r.accountId === accountId));
+      }
+      const record = {
+        accountId,
+        address: wallet.addressHex,
         status: "created",
         createdAt: new Date().toISOString()
       };
-
-      accounts[accountId] = account;
-      writeAccounts(accountStorage, accounts);
-
-      return account;
+      records.push(record);
+      saveAll(records);
+      return toAccount(record);
     }
 
     async function get(accountId) {
-      const accounts = readAccounts(accountStorage);
-      const account = accounts[accountId];
-
-      if (!account) {
-        throw new Error("Account not found.");
-      }
-
-      return account;
+      const record = loadAll().find(r => r.accountId === accountId);
+      if (!record) throw new Error("Account not found.");
+      return toAccount(record);
     }
 
     async function exists(accountId) {
-      const accounts = readAccounts(accountStorage);
-      return Boolean(accounts[accountId]);
+      return loadAll().some(r => r.accountId === accountId);
     }
 
-    return Object.freeze({
-      create,
-      get,
-      exists
-    });
+    return Object.freeze({ create, get, exists });
   }
 
   global.KeyChain = global.KeyChain || {};

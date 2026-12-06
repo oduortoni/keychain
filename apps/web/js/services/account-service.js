@@ -6,7 +6,7 @@
  * future KeyChain node.
  *
  * Contract:
- *   accountService.create() -> Promise<Account>
+ *   accountService.create(passphrase) -> Promise<Account>
  *   accountService.get(accountId) -> Promise<Account>
  *   accountService.exists(accountId) -> Promise<boolean>
  *
@@ -26,8 +26,8 @@
       throw new Error("An account registry is required.");
     }
 
-    async function create() {
-      const account = await registry.create();
+    async function create(passphrase) {
+      const account = await registry.create(passphrase);
       return Object.freeze({
         accountId: account.accountId,
         address: account.address,

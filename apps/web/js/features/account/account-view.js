@@ -11,7 +11,7 @@
       title: "Account — KeyChain",
       html: `
         <header class="page-header">
-          <p class="breadcrumb"><a href="#/">KeyChain</a> / Account</p>
+          <p class="breadcrumb"><a href="#/account">Accounts</a> / Account</p>
           <h1 tabindex="-1">Your account</h1>
           <p class="lede">This is your KeyChain account address.</p>
         </header>
@@ -42,9 +42,7 @@
         accountService
           .get(accountId)
           .then(function (account) {
-            if (!root.contains(statusElement)) {
-              return;
-            }
+            if (!root.contains(statusElement)) return;
             addressElement.textContent = account.address;
             statusElement.textContent = account.status;
             createdElement.textContent = new Date(
@@ -52,9 +50,7 @@
             ).toLocaleString();
           })
           .catch(function (error) {
-            if (!root.contains(statusElement)) {
-              return;
-            }
+            if (!root.contains(statusElement)) return;
             addressElement.textContent = "Unavailable.";
 
             if (error && error.message === "Account not found.") {

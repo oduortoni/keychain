@@ -1,71 +1,63 @@
-# Slice 0: Walking skeleton
+# KeyChain browser app
 
-Slice 0 proves that a user can create an account in the browser and see the
-same account after refreshing the page.
+The browser app provides separate account and wallet features. Users can
+create a wallet protected by a passphrase, view its address, sign a message,
+and verify the signature against the wallet address.
 
-## What is real
+## Current functionality
 
-- Browser interface
-- Account creation action
-- Account address display
-- Local persistence
-- Success and error feedback
+- Create and persist accounts and wallets in browser storage.
+- Encrypt wallet private keys at rest with AES-GCM using a PBKDF2-derived key.
+- Unlock a wallet with its passphrase to sign a message.
+- Verify the signature against the public key's derived address.
+- Reject signatures for modified messages.
+- Copy account and wallet addresses where the browser supports clipboard access.
 
-## What is emulated
+Wallet key storage is a browser-backed implementation of the keystore contract,
+not production-grade key management. The Ed25519 implementation is educational
+and unaudited; do not use it to protect production-value keys. Hardware wallets,
+multi-device recovery, blockchain consensus, and peer-to-peer networking are
+not implemented.
 
-- Blockchain consensus
-- Peer-to-peer networking
-- Production cryptography
-- Distributed storage
+## Features and routes
 
-## Contract
-
-The interface uses `KeyChain.createAccountService(registry)`.
-
-The local registry is `KeyChain.createLocalAccountRegistry()`.
-
-A future KeyChain node can replace the local registry without changing the
-browser interface.
-
-## Client structure
-
-- `js/app.js` composes features and starts the application.
-- `js/router.js` owns hash navigation, route matching, document titles, and
-  focus on the destination heading.
-- `js/features/account/` owns account routes, views, and its public feature API.
+- `js/features/account/` owns account creation and account details. Account
+  screens are available at `#/account` and `#/account/:accountId`.
+- `js/features/wallet/` owns wallet creation, wallet details, message signing,
+  and signature verification. Create a wallet at `#/`; view a wallet at
+  `#/wallet/:address`, where `address` is its hexadecimal `addressHex`.
 - `js/features/error/` provides the error and not-found views.
-- `js/account-service.js` defines the account service contract.
-- `js/storage/local-account-registry.js` implements that contract with browser
-  storage for this slice.
 
-The router API is independent of its hash-based implementation, which keeps
-this app usable when opened directly as a local file. Feature routes are
-registered by the app composition layer.
+The wallet feature is exposed as `KeyChain.createWalletFeature`. It depends on
+the keystore and crypto services. Its views pass the wallet's `addressHex` to
+the unchanged `keystore_sign(passphrase, address, message)` contract.
 
-## Run the interface
+## Services and storage
 
-Open:
+- `js/app.js` composes services and features, then starts the router.
+- `js/router.js` handles hash navigation, route matching, document titles, and
+  focus on the destination heading.
+- `js/services/account-service.js` defines the account CRUD interface.
+- `js/storage/local-account-registry.js` implements that interface by storing
+  account metadata and using the keystore wallet address as the account ID.
+- `js/services/keystore-service.js` creates wallets, encrypts private keys,
+  and handles passphrase-gated signing and public-key export.
+- `js/services/crypto-service.js` adapts crypto primitives to the named
+  Development Specification contracts.
+- `js/crypto/` contains SHA-256, Ed25519, and address-derivation primitives.
 
-```text
-apps/web/index.html
-```
+## Run the app
 
-The account and error screens are rendered by JavaScript and use hash routes;
-navigation between them does not load another HTML document.
+Open `apps/web/index.html` in a modern browser with WebCrypto support. The
+application uses hash routes and does not load a new HTML page for navigation.
 
-## Run the tests
+## Run the browser tests
 
-Open:
+Open `tests/browser/index.html`. The test suites are grouped by concern under
+`tests/browser/account/`, `tests/browser/wallet/`, and
+`tests/browser/crypto/`.
 
-```text
-tests/browser/index.html
-```
-
-## Definition of done
-
-- A user can create an account.
-- The account address is displayed.
-- The address can be copied.
-- The account remains available after a page refresh.
-- The account-service contract is separate from the interface.
-- The browser tests pass.
+The account tests cover account creation, retrieval, existence checks, and
+routing. The wallet tests cover encrypted creation, passphrase-gated signing,
+wallet-address routing, and signature verification. The crypto tests cover
+hashing and Ed25519 behavior.

@@ -1,19 +1,24 @@
-(function registerSliceZeroTests(global) {
+(function registerAccountTests(global) {
   "use strict";
 
   const tests = global.KeyChainBrowserTests;
 
   tests.registerSuite(
-    "Slice 0",
+    "Account",
     [
-      "../../apps/web/js/account-service.js",
+      "../../apps/web/js/crypto/sha256.js",
+      "../../apps/web/js/crypto/ed25519.js",
+      "../../apps/web/js/crypto/address.js",
+      "../../apps/web/js/services/crypto-service.js",
+      "../../apps/web/js/services/keystore-service.js",
+      "../../apps/web/js/services/account-service.js",
       "../../apps/web/js/storage/local-account-registry.js",
       "../../apps/web/js/router.js"
     ],
     function (tests) {
       tests.register("creates an account with a 64-character address", async function () {
         const service = tests.createIsolatedAccountService();
-        const account = await service.create();
+        const account = await service.create("account-test-passphrase");
 
         tests.assertEqual(account.accountId.length, 64, "Account ID length.");
         tests.assertEqual(account.address, account.accountId, "Address must match account ID.");
@@ -22,7 +27,7 @@
 
       tests.register("retrieves the same account after creation", async function () {
         const service = tests.createIsolatedAccountService();
-        const created = await service.create();
+        const created = await service.create("account-test-passphrase");
         const retrieved = await service.get(created.accountId);
 
         tests.assertEqual(retrieved.accountId, created.accountId, "Account IDs must match.");
@@ -31,7 +36,7 @@
 
       tests.register("reports that a created account exists", async function () {
         const service = tests.createIsolatedAccountService();
-        const account = await service.create();
+        const account = await service.create("account-test-passphrase");
         const exists = await service.exists(account.accountId);
 
         tests.assertEqual(exists, true, "Created account must exist.");
