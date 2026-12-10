@@ -18,6 +18,7 @@
         <section class="card">
           <h2>Account address</h2>
           <p id="account-address" class="account-address mono"></p>
+          <p><a class="profile-link" href="#/user/${encodeURIComponent(accountId)}">Public profile</a></p>
           <button id="copy-address" class="secondary-button" type="button">
             Copy address
           </button>

@@ -18,6 +18,7 @@
         <section class="card">
           <h2>Wallet address</h2>
           <p id="wallet-address" class="account-address mono"></p>
+          <p><a class="profile-link" href="#/user/${encodeURIComponent(address)}">Public profile</a></p>
           <button id="copy-wallet-address" class="secondary-button" type="button">
             Copy address
           </button>
