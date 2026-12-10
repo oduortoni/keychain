@@ -100,3 +100,38 @@ hashing and Ed25519 behavior. The encoding and transaction tests cover
 canonical byte layouts; chain tests cover validation, execution, persistence,
 and activity ordering; register tests exercise the registration checkpoint
 and public-profile states.
+
+
+## Send and receive native value
+
+Adds a second transaction type (`0x02`, transfer) and a `balances` map
+to chain state. Transfers carry value in the wire's `value` field (the
+first time it is nonzero) and a 33-byte payload of
+`payload_version(0x01) || recipient(32)`.
+
+### Genesis and the dev faucet
+
+Genesis allocations are applied exactly once when the chain snapshot is
+first created, keyed by the chain ID. Changing genesis config does not
+retroactively fund existing browser profiles. To add balance to an
+existing address, use the **dev faucet**:
+
+```js
+KeyChain.createLocalChainService(...).chain_dev_faucet(addressHex, 100n)
+```
+
+### Try a transfer
+
+The app creates or reuses **Demo Alice** and **Demo Bob** wallets in this
+browser and logs their addresses to the developer console. Alice receives
+100 raw units once; Bob starts with zero. Both demo wallets use the
+development-only passphrase `demo-passphrase`. Do not use these demo
+credentials for real funds.
+
+1. Copy Alice's address from the console and open `#/send/<alice-address>`.
+2. Paste Bob's address as the recipient and enter an amount (for example,
+   `30`); transfer amounts are raw units.
+3. Confirm the recipient and amount, enter `demo-passphrase`, and submit.
+4. Open `#/user/<bob-address>` to view Bob's updated balance and activity.
+
+The wallets and their addresses persist in this browser's local storage.

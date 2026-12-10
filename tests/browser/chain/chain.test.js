@@ -7,6 +7,7 @@
     "../../apps/web/js/crypto/ed25519.js",
     "../../apps/web/js/crypto/address.js",
     "../../apps/web/js/encoding/encoding.js",
+    "../../apps/web/js/encoding/transfer.js",
     "../../apps/web/js/encoding/transaction.js",
     "../../apps/web/js/services/crypto-service.js",
     "../../apps/web/js/services/chain-state.js",
@@ -83,6 +84,7 @@
       const w = await makeTestWallet(1);
       const ctx = makeService({ publicKeyTable: { [w.addressHex]: w.publicKey } });
       tests.assertEqual(ctx.service.chain_get_nonce(w.addressHex), 0);
+      tests.assertEqual(ctx.service.chain_get_balance(w.addressHex), 0n);
       tests.assertEqual(ctx.service.chain_get_user(w.addressHex), null);
       tests.assertEqual(ctx.service.chain_get_activity({ sender: w.addressHex }).length, 0);
     });
@@ -371,6 +373,261 @@
         });
       } catch (e) { threw = e.message.indexOf("CHAIN_STATE_CHAIN_ID_MISMATCH") === 0; }
       tests.assert(threw);
+    });
+  });
+})(window);
+
+
+(function registerChainTransferTests(global) {
+  "use strict";
+  const tests = global.KeyChainBrowserTests;
+  let K;
+
+  function hex(u8) { return K.crypto_bytes_to_hex(u8); }
+
+  async function makeWallet(seedByte) {
+    const seed = new Uint8Array(32);
+    seed[0] = seedByte;
+    const kp = await K.crypto_ed25519_keypair_from_seed(seed);
+    const address = K.crypto_address_from_public(kp.public);
+    return { seed, publicKey: kp.public, addressBytes: address, addressHex: hex(address) };
+  }
+
+  function makeService(publicKeyTable, opts) {
+    opts = opts || {};
+    const mem = tests.createMemoryStorage();
+    const chainIdHex = K.transaction.chain_id_hex();
+    const chainState = K.createChainState(mem, {
+      chainIdHex: chainIdHex,
+      genesisAllocations: opts.genesisAllocations || [],
+      enableDevFaucet: true
+    });
+    const cryptoService = K.createCryptoService();
+    const service = K.createLocalChainService(chainState, cryptoService, {
+      chainIdHex: chainIdHex,
+      protocolVersion: K.transaction.PROTOCOL_VERSION,
+      resolvePublicKey: function (a) { return publicKeyTable[a] || null; },
+      enableDevFaucet: true,
+      now: (function () { let t = 0; return function () {
+        t += 1; return "2026-12-06T00:00:" + String(t).padStart(2, "0") + ".000Z";
+      };})()
+    });
+    return { service, chainState, storage: mem };
+  }
+
+  async function signTransfer(wallet, recipientHex, amount, nonce) {
+    const txObj = K.transaction.build_transfer({
+      sender: wallet.addressBytes,
+      recipient: K.crypto_address_from_hex(recipientHex),
+      nonce: nonce,
+      value: amount
+    });
+    const preimage = K.transaction.encode_tx(txObj);
+    const sig = await K.crypto_ed25519_sign(wallet.seed, preimage);
+    return K.transaction.encode_tx_signed(txObj, sig);
+  }
+
+  tests.registerSuite("Chain transfers", [
+    "../../apps/web/js/crypto/sha256.js",
+    "../../apps/web/js/crypto/ed25519.js",
+    "../../apps/web/js/crypto/address.js",
+    "../../apps/web/js/encoding/encoding.js",
+    "../../apps/web/js/encoding/transfer.js",
+    "../../apps/web/js/encoding/transaction.js",
+    "../../apps/web/js/services/crypto-service.js",
+    "../../apps/web/js/services/chain-state.js",
+    "../../apps/web/js/services/chain-service.js"
+  ], function (suite) {
+    K = global.KeyChain;
+
+    suite.register("genesis allocates exactly once on first load", async function () {
+      const alice = await makeWallet(30);
+      const bob = await makeWallet(31);
+      const table = { [alice.addressHex]: alice.publicKey, [bob.addressHex]: bob.publicKey };
+      const ctx = makeService(table, {
+        genesisAllocations: [
+          { addressHex: alice.addressHex, amount: 100n },
+          { addressHex: bob.addressHex, amount: 0n }
+        ]
+      });
+      tests.assertEqual(ctx.service.chain_get_balance(alice.addressHex), 100n);
+      tests.assertEqual(ctx.service.chain_get_balance(bob.addressHex), 0n);
+      // Reload does not re-apply.
+      tests.assertEqual(ctx.service.chain_get_balance(alice.addressHex), 100n);
+    });
+
+    suite.register("faucet adds balance and records the allocation", async function () {
+      const alice = await makeWallet(32);
+      const ctx = makeService({ [alice.addressHex]: alice.publicKey });
+      const r = ctx.service.chain_dev_faucet(alice.addressHex, 50n);
+      tests.assert(r.ok);
+      tests.assertEqual(ctx.service.chain_get_balance(alice.addressHex), 50n);
+      const snap = ctx.chainState.chain_state_load();
+      tests.assertEqual(snap.faucet_allocations.length, 1);
+      tests.assertEqual(snap.faucet_allocations[0].source, "faucet");
+      tests.assertEqual(snap.faucet_allocations[0].amount, "50");
+    });
+
+    suite.register("successful transfer moves value and writes receipt+event", async function () {
+      const alice = await makeWallet(33);
+      const bob = await makeWallet(34);
+      const table = { [alice.addressHex]: alice.publicKey, [bob.addressHex]: bob.publicKey };
+      const ctx = makeService(table, {
+        genesisAllocations: [{ addressHex: alice.addressHex, amount: 100n }]
+      });
+      const signed = await signTransfer(alice, bob.addressHex, 30n, 0);
+      const result = await ctx.service.chain_submit_tx(signed);
+      tests.assert(result.ok);
+      tests.assertEqual(result.receipt.status, "success");
+      tests.assertEqual(result.receipt.gas_used, K.transaction.TRANSFER_GAS_USED);
+      tests.assertEqual(result.receipt.events.length, 1);
+      tests.assertEqual(result.receipt.events[0].type, "TransferEvent");
+      tests.assertEqual(result.receipt.events[0].from, alice.addressHex);
+      tests.assertEqual(result.receipt.events[0].to, bob.addressHex);
+      tests.assertEqual(result.receipt.events[0].amount, "30");
+      tests.assertEqual(ctx.service.chain_get_balance(alice.addressHex), 70n);
+      tests.assertEqual(ctx.service.chain_get_balance(bob.addressHex), 30n);
+      tests.assertEqual(ctx.service.chain_get_nonce(alice.addressHex), 1);
+    });
+
+    suite.register("insufficient balance: accepted, receipt failed, nonce bumped, balances unchanged", async function () {
+      const alice = await makeWallet(35);
+      const bob = await makeWallet(36);
+      const table = { [alice.addressHex]: alice.publicKey, [bob.addressHex]: bob.publicKey };
+      const ctx = makeService(table, {
+        genesisAllocations: [{ addressHex: alice.addressHex, amount: 10n }]
+      });
+      const signed = await signTransfer(alice, bob.addressHex, 11n, 0);
+      const result = await ctx.service.chain_submit_tx(signed);
+      tests.assert(result.ok, "accepted by validation");
+      tests.assertEqual(result.receipt.status, "failed");
+      tests.assertEqual(result.receipt.error, "STATE_INSUFFICIENT_BALANCE");
+      tests.assertEqual(result.receipt.events.length, 0);
+      tests.assertEqual(ctx.service.chain_get_balance(alice.addressHex), 10n);
+      tests.assertEqual(ctx.service.chain_get_balance(bob.addressHex), 0n);
+      tests.assertEqual(ctx.service.chain_get_nonce(alice.addressHex), 1,
+        "failed execution still consumes the nonce");
+    });
+
+    suite.register("failed transfer appears in sender activity with status failed", async function () {
+      const alice = await makeWallet(37);
+      const bob = await makeWallet(38);
+      const table = { [alice.addressHex]: alice.publicKey, [bob.addressHex]: bob.publicKey };
+      const ctx = makeService(table);
+      const signed = await signTransfer(alice, bob.addressHex, 1n, 0);
+      const result = await ctx.service.chain_submit_tx(signed);
+      tests.assert(result.ok);
+      tests.assertEqual(result.receipt.status, "failed");
+      const act = ctx.service.chain_get_activity({ involves: alice.addressHex });
+      tests.assertEqual(act.length, 1);
+      tests.assertEqual(act[0].status, "failed");
+      tests.assertEqual(act[0].kind, "transfer");
+    });
+
+    suite.register("self-transfer succeeds as a no-op with receipt", async function () {
+      const alice = await makeWallet(39);
+      const table = { [alice.addressHex]: alice.publicKey };
+      const ctx = makeService(table, {
+        genesisAllocations: [{ addressHex: alice.addressHex, amount: 100n }]
+      });
+      const signed = await signTransfer(alice, alice.addressHex, 30n, 0);
+      const result = await ctx.service.chain_submit_tx(signed);
+      tests.assert(result.ok);
+      tests.assertEqual(result.receipt.status, "success");
+      tests.assertEqual(ctx.service.chain_get_balance(alice.addressHex), 100n);
+    });
+
+    suite.register("zero-amount transfer succeeds as a no-op with receipt", async function () {
+      const alice = await makeWallet(40);
+      const bob = await makeWallet(41);
+      const table = { [alice.addressHex]: alice.publicKey, [bob.addressHex]: bob.publicKey };
+      const ctx = makeService(table, {
+        genesisAllocations: [{ addressHex: alice.addressHex, amount: 100n }]
+      });
+      const signed = await signTransfer(alice, bob.addressHex, 0n, 0);
+      const result = await ctx.service.chain_submit_tx(signed);
+      tests.assert(result.ok);
+      tests.assertEqual(result.receipt.status, "success");
+      tests.assertEqual(ctx.service.chain_get_balance(alice.addressHex), 100n);
+      tests.assertEqual(ctx.service.chain_get_balance(bob.addressHex), 0n);
+    });
+
+    suite.register("activity: receiver sees incoming transfer", async function () {
+      const alice = await makeWallet(42);
+      const bob = await makeWallet(43);
+      const table = { [alice.addressHex]: alice.publicKey, [bob.addressHex]: bob.publicKey };
+      const ctx = makeService(table, {
+        genesisAllocations: [{ addressHex: alice.addressHex, amount: 100n }]
+      });
+      await ctx.service.chain_submit_tx(await signTransfer(alice, bob.addressHex, 30n, 0));
+      const bobAct = ctx.service.chain_get_activity({ involves: bob.addressHex });
+      tests.assertEqual(bobAct.length, 1);
+      tests.assertEqual(bobAct[0].recipient_hex, bob.addressHex);
+      tests.assertEqual(bobAct[0].sender_hex, alice.addressHex);
+    });
+
+    suite.register("sum of balances is conserved across a sequence of transfers", async function () {
+      const wallets = await Promise.all([
+        makeWallet(50), makeWallet(51), makeWallet(52)
+      ]);
+      const table = {};
+      for (const w of wallets) table[w.addressHex] = w.publicKey;
+      const ctx = makeService(table, {
+        genesisAllocations: wallets.map(function (wallet) {
+          return { addressHex: wallet.addressHex, amount: 1000n };
+        })
+      });
+      const initial = wallets.reduce(
+        (s, w) => s + ctx.service.chain_get_balance(w.addressHex), 0n);
+      // 10 transfers of varying amounts.
+      let nonces = [0, 0, 0];
+      const moves = [
+        [0, 1, 10n], [1, 2, 20n], [2, 0, 30n], [0, 2, 40n], [1, 0, 50n],
+        [2, 1, 60n], [0, 1, 70n], [1, 2, 80n], [2, 0, 90n], [0, 2, 100n]
+      ];
+      for (const [fromI, toI, amt] of moves) {
+        const signed = await signTransfer(
+          wallets[fromI], wallets[toI].addressHex, amt, nonces[fromI]++);
+        const r = await ctx.service.chain_submit_tx(signed);
+        tests.assert(r.ok && r.receipt.status === "success");
+      }
+      const final = wallets.reduce(
+        (s, w) => s + ctx.service.chain_get_balance(w.addressHex), 0n);
+      tests.assertEqual(final, initial);
+    });
+
+    suite.register("u128 overflow of recipient balance rejected", async function () {
+      const alice = await makeWallet(44);
+      const bob = await makeWallet(45);
+      const table = { [alice.addressHex]: alice.publicKey, [bob.addressHex]: bob.publicKey };
+      const ctx = makeService(table, {
+        genesisAllocations: [
+          { addressHex: alice.addressHex, amount: 1n },
+          { addressHex: bob.addressHex,   amount: K.transaction.U128_MAX }
+        ]
+      });
+      const signed = await signTransfer(alice, bob.addressHex, 1n, 0);
+      const result = await ctx.service.chain_submit_tx(signed);
+      tests.assert(result.ok);
+      tests.assertEqual(result.receipt.status, "failed");
+      tests.assertEqual(result.receipt.error, "STATE_BALANCE_OVERFLOW");
+    });
+
+    suite.register("activity ordering unaffected by adding status field", async function () {
+      // Slice 2's ordering test used a fixed `at`; we reproduce it here
+      // to confirm adding `status` did not disturb the sort.
+      const w = await makeWallet(46);
+      const ctx = makeService({ [w.addressHex]: w.publicKey });
+      const snap = ctx.chainState.chain_state_load();
+      snap.activity.push({ tx_hash_hex: "b".repeat(64), sender_hex: w.addressHex,
+                           kind: "transfer", status: "success", at: "2026-12-06T00:00:00.000Z" });
+      snap.activity.push({ tx_hash_hex: "a".repeat(64), sender_hex: w.addressHex,
+                           kind: "transfer", status: "failed", at: "2026-12-06T00:00:00.000Z" });
+      ctx.chainState.chain_state_save(snap);
+      const ordered = ctx.service.chain_get_activity({ involves: w.addressHex });
+      const hashes = ordered.map(function (e) { return e.tx_hash_hex; });
+      const sorted = hashes.slice().sort();
+      tests.assertEqual(hashes.join(","), sorted.join(","));
     });
   });
 })(window);

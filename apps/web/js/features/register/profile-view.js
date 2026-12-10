@@ -33,7 +33,7 @@
 
     const normalized = addressHex.toLowerCase();
     const user = chainService.chain_get_user(normalized);
-    const activity = chainService.chain_get_activity({ sender: normalized });
+    const activity = chainService.chain_get_activity({ involves: normalized });
     const recent = activity.slice(0, MAX_ACTIVITY_DISPLAYED);
 
     const heading = user ? user.display_name : "Unregistered address";
@@ -51,6 +51,8 @@
         '  <dd>' + escapeHtml(formatTime(user.registered_at)) + '</dd>',
         '  <dt>Registration transaction</dt>',
         '  <dd><code class="tx-hash">' + escapeHtml(user.registered_tx_hash) + '</code></dd>',
+        '  <dt>Balance</dt>',
+        '  <dd><strong>' + escapeHtml(chainService.chain_get_balance(normalized).toString()) + '</strong> units</dd>',
         '</dl>'
       ].join("\n");
     } else {
@@ -59,6 +61,8 @@
         '<dl class="profile-fields">',
         '  <dt>Address</dt>',
         '  <dd><code class="address">' + escapeHtml(normalized) + '</code></dd>',
+        '  <dt>Balance</dt>',
+        '  <dd><strong>' + escapeHtml(chainService.chain_get_balance(normalized).toString()) + '</strong> units</dd>',
         '</dl>',
         '<p><a class="profile-link" href="#/register/' +
           encodeURIComponent(normalized) + '">Register this address</a></p>'
@@ -68,8 +72,21 @@
     let activityHtml = "";
     if (recent.length > 0) {
       const rows = recent.map(function (entry) {
-        return '<li>' +
-          '<span class="activity-kind">' + escapeHtml(entry.kind) + '</span> ' +
+        const statusClass = entry.status === "success" ? "status-ok" : "status-failed";
+        let detail = escapeHtml(entry.kind);
+        if (entry.kind === "transfer") {
+          const isSender = entry.sender_hex === normalized;
+          if (isSender && entry.recipient_hex === normalized) {
+            detail = "self-transfer";
+          } else if (isSender) {
+            detail = "sent to " + shortHex(entry.recipient_hex || "");
+          } else {
+            detail = "received from " + shortHex(entry.sender_hex);
+          }
+        }
+        return '<li class="activity-entry ' + statusClass + '">' +
+          '<span class="activity-kind">' + escapeHtml(detail) + '</span> ' +
+          '<span class="activity-status">' + escapeHtml(entry.status || "") + '</span> ' +
           '<span class="activity-time">' + escapeHtml(formatTime(entry.at)) + '</span> ' +
           '<code class="tx-hash">' + escapeHtml(entry.tx_hash_hex) + '</code>' +
           '</li>';
@@ -81,6 +98,11 @@
         '</section>';
     }
 
+    function shortHex(hex) {
+      if (typeof hex !== "string" || hex.length < 20) return hex || "";
+      return hex.slice(0, 8) + "…" + hex.slice(-6);
+    }
+    
     return {
       title: titleLine,
       html:

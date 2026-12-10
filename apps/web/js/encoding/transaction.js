@@ -33,6 +33,12 @@
   const CHAIN_ID_UTF8 = "keychain-local-dev-v1";
   const PROTOCOL_VERSION = 1;
   const TX_TYPE_USER_REGISTER = 0x01;
+  // After the existing TX_TYPE_USER_REGISTER line, add:
+  const TX_TYPE_TRANSFER = 0x02;
+  const TRANSFER_GAS_LIMIT = 21000;
+  const TRANSFER_GAS_USED  = 21000;
+  const U128_MAX = (1n << 128n) - 1n;
+
   const REGISTRATION_PAYLOAD_VERSION = 0x01;
   const REGISTRATION_GAS_LIMIT = 21000;
   const REGISTRATION_GAS_USED = 21000;
@@ -49,6 +55,8 @@
       "transaction.js: encoding.js and sha256.js must load before transaction.js"
     );
   }
+  const tf = global.KeyChain.transfer;
+  if (!tf) throw new Error("transfer.js must load before transaction.js");
 
   // Keep the canonical bytes private; callers receive a copy through the API.
   const CHAIN_ID = sha(utf8(CHAIN_ID_UTF8));
@@ -156,6 +164,45 @@
     });
   }
 
+  // ---- Transfer ----
+  function build_transfer(input) {
+    if (!input || typeof input !== "object") throw txError("INVALID_ARGUMENT", "missing input");
+    const { sender, recipient, nonce, value } = input;
+    if (!(sender instanceof Uint8Array) || sender.length !== 32) {
+      throw txError("INVALID_ARGUMENT", "sender must be Uint8Array(32)");
+    }
+    if (!(recipient instanceof Uint8Array) || recipient.length !== 32) {
+      throw txError("INVALID_RECIPIENT", "recipient must be Uint8Array(32)");
+    }
+    if (!Number.isInteger(nonce) || nonce < 0) {
+      throw txError("INVALID_ARGUMENT", "nonce must be a non-negative integer");
+    }
+    let v;
+    if (typeof value === "bigint") v = value;
+    else if (typeof value === "number") {
+      if (!Number.isInteger(value) || value < 0) {
+        throw txError("INVALID_ARGUMENT", "value must be a non-negative integer");
+      }
+      v = BigInt(value);
+    } else {
+      throw txError("INVALID_ARGUMENT", "value must be number or BigInt");
+    }
+    if (v < 0n) throw txError("INVALID_ARGUMENT", "value must be non-negative");
+    if (v > U128_MAX) throw txError("INVALID_AMOUNT", "value exceeds u128");
+    const payload = tf.encode_transfer_payload(recipient);
+    return Object.freeze({
+      chain_id: CHAIN_ID,
+      protocol_version: PROTOCOL_VERSION,
+      type: TX_TYPE_TRANSFER,
+      sender,
+      nonce,
+      gas_limit: TRANSFER_GAS_LIMIT,
+      gas_price: 0,
+      value: v,
+      payload
+    });
+  }
+
   // Encodes the transaction WITHOUT the signature. This is the signed preimage.
   function encode_tx(tx) {
     if (!tx || typeof tx !== "object") throw txError("INVALID_ARGUMENT", "missing tx");
@@ -235,6 +282,7 @@
   function decode_payload(tx) {
     if (!tx || typeof tx !== "object") throw txError("INVALID_ARGUMENT", "missing tx");
     if (tx.type === TX_TYPE_USER_REGISTER) return decodeUserRegisterPayload(tx.payload);
+    if (tx.type === TX_TYPE_TRANSFER) return tf.decode_transfer_payload(tx.payload);
     throw txError("UNKNOWN_TYPE", "type 0x" + tx.type.toString(16) + " not supported");
   }
 
@@ -249,10 +297,14 @@
     CHAIN_ID_UTF8,
     PROTOCOL_VERSION,
     TX_TYPE_USER_REGISTER,
+    TX_TYPE_TRANSFER,
     REGISTRATION_PAYLOAD_VERSION,
     REGISTRATION_GAS_LIMIT,
     REGISTRATION_GAS_USED,
     MAX_DISPLAY_NAME_BYTES,
+    TRANSFER_GAS_LIMIT,
+    TRANSFER_GAS_USED,
+    U128_MAX,
     chain_id_hex,
     chain_id_bytes,
     chain_id_utf8,
@@ -263,6 +315,7 @@
     tx_hash,
     decode_payload,
     encode_user_register_payload: encodeUserRegisterPayload,
-    decode_user_register_payload: decodeUserRegisterPayload
+    decode_user_register_payload: decodeUserRegisterPayload,
+    build_transfer,
   });
 })(window);

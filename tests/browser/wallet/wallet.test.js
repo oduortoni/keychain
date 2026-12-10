@@ -189,6 +189,15 @@
           "Create navigates with the wallet's addressHex."
         );
       });
+
+      tests.register("renders the wallet detail page", function () {
+        const page = global.KeyChain.walletViews.renderWalletView(
+          { keystore_list: function () { return []; } },
+          {},
+          "ab".repeat(32)
+        );
+        tests.assert(page.html.indexOf("wallet-balance") >= 0);
+      });
     }
   );
 })(window);

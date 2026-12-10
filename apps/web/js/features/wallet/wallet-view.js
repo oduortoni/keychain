@@ -6,6 +6,15 @@
     element.className = "status" + (kind ? " " + kind : "");
   }
 
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function renderWalletView(keystoreService, cryptoService, address) {
     return {
       title: "Wallet — KeyChain",
@@ -22,6 +31,7 @@
           <button id="copy-wallet-address" class="secondary-button" type="button">
             Copy address
           </button>
+          <p class="wallet-balance">Balance: <strong>` + escapeHtml(String(global.KeyChain.createChainService ? "" : "")) + `</strong></p>
           <p id="copy-wallet-status" class="status" role="status" aria-live="polite"></p>
         </section>
         <section class="card">

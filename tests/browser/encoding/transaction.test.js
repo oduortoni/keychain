@@ -7,6 +7,7 @@
     "../../apps/web/js/crypto/ed25519.js",
     "../../apps/web/js/crypto/address.js",
     "../../apps/web/js/encoding/encoding.js",
+    "../../apps/web/js/encoding/transfer.js",
     "../../apps/web/js/encoding/transaction.js",
     "./fixtures/encoding-vectors.js"
   ], function (suite) {

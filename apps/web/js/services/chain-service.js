@@ -40,6 +40,8 @@
 
     const tx = global.KeyChain.transaction;
     const enc = global.KeyChain.encoding;
+    const tf = global.KeyChain.transfer;
+    if(!tf) throw new Error("transfer.js must load before chain-service.js");
     const toHex = global.KeyChain.crypto_bytes_to_hex;
     const fromHex = global.KeyChain.crypto_hex_to_bytes;
 
@@ -74,6 +76,23 @@
       return snap.nonces[addressHex] || 0;
     }
 
+    function chain_get_balance(addressHex) {
+      const snap = chainState.chain_state_load();
+      return chainState.chain_state_get_balance(snap, addressHex);
+    }
+
+    function chain_dev_faucet(addressHex, amount) {
+      if (options.enableDevFaucet !== true) {
+        return { ok: false, error: "CHAIN_DEV_FAUCET_DISABLED" };
+      }
+      try {
+        const balance = chainState.chain_dev_faucet(addressHex, amount);
+        return { ok: true, balance: balance };
+      } catch (e) {
+        return { ok: false, error: e.message };
+      }
+    }
+
     function chain_get_user(addressHex) {
       const snap = chainState.chain_state_load();
       const rec = snap.accounts[addressHex];
@@ -90,11 +109,12 @@
       filter = filter || {};
       const snap = chainState.chain_state_load();
       let entries = snap.activity.slice();
-      if (typeof filter.sender === "string") {
-        entries = entries.filter(function (e) { return e.sender_hex === filter.sender; });
+      if (typeof filter.involves === "string") {
+        const a = filter.involves;
+        entries = entries.filter(function (e) {
+          return e.sender_hex === a || e.recipient_hex === a;
+        });
       }
-      // Already ordered at save time, but re-apply in case of a snapshot
-      // from a previous build. Comparator lives in chain-state.
       entries.sort(chainState.compare_activity_desc);
       return entries;
     }
@@ -137,11 +157,20 @@
           error: "TX_UNSUPPORTED_PROTOCOL_VERSION: got " + txObj.protocol_version
         };
       }
+      const senderHex = toHex(txObj.sender);
       // Type.
-      if (txObj.type !== tx.TX_TYPE_USER_REGISTER) {
-        return { ok: false, error: "TX_UNKNOWN_TYPE: 0x" + txObj.type.toString(16) };
+      let transferAmount = null;
+      if (txObj.type === tx.TX_TYPE_USER_REGISTER) {
+        const existing = chain_get_user(senderHex);
+        if (existing) {
+          return {
+            ok: false,
+            error: "TX_PROFILE_ALREADY_REGISTERED: this wallet has already registered a display name"
+          };
+        }
       }
-      // Payload schema.
+
+            // Payload schema for transfer.
       let payload;
       try {
         payload = tx.decode_payload(txObj);
@@ -149,23 +178,32 @@
         return { ok: false, error: e.message };
       }
 
+      // For transfers, validate the value is nonzero-legal (zero allowed
+      // per confirmed decision) and within u128 (already enforced by the
+      // encoder, but re-check for defence in depth).
+      if (txObj.type === tx.TX_TYPE_TRANSFER) {
+        if (typeof txObj.value === "bigint") {
+          transferAmount = txObj.value;
+        } else if (
+          typeof txObj.value === "number" &&
+          Number.isSafeInteger(txObj.value) &&
+          txObj.value >= 0
+        ) {
+          transferAmount = BigInt(txObj.value);
+        } else {
+          return { ok: false, error: "TX_INVALID_AMOUNT" };
+        }
+        if (transferAmount > tx.U128_MAX) {
+          return { ok: false, error: "TX_INVALID_AMOUNT" };
+        }
+      }
+
       // Nonce.
-      const senderHex = toHex(txObj.sender);
       const expectedNonce = chain_get_nonce(senderHex);
       if (txObj.nonce !== expectedNonce) {
         return {
           ok: false,
           error: "TX_INVALID_NONCE: got " + txObj.nonce + ", expected " + expectedNonce
-        };
-      }
-
-      // Duplicate registration check — a validation failure, not a
-      // persisted failure receipt (decision §2).
-      const existing = chain_get_user(senderHex);
-      if (existing) {
-        return {
-          ok: false,
-          error: "TX_PROFILE_ALREADY_REGISTERED: this wallet has already registered a display name"
         };
       }
 
@@ -216,7 +254,8 @@
         preimage,
         payload,
         sender_hex: senderHex,
-        hash_hex: hashHex
+        hash_hex: hashHex,
+        value: transferAmount
       };
     }
 
@@ -229,16 +268,59 @@
       const v = await chain_tx_validate(signedBytes);
       if (!v.ok) return v;
 
+      // Determine status. A transfer with insufficient balance is ACCEPTED
+      // by validation (signature and nonce are valid) but FAILS during
+      // execution: the receipt records the failure, balances do not move,
+      // the nonce still bumps.
+      let status = "success";
+      let error = null;
+      let transfer_recipient_hex = null;
+      let transfer_amount = null;
+      let events = [];
+
+      if (v.tx.type === tx.TX_TYPE_TRANSFER) {
+        const senderBal = chain_get_balance(v.sender_hex);
+        const amount = v.value;
+        if (senderBal < amount) {
+          status = "failed";
+          error = "STATE_INSUFFICIENT_BALANCE";
+        } else {
+          const recipient = v.payload.recipient;
+          transfer_recipient_hex = toHex(recipient);
+          transfer_amount = amount.toString();
+          // Recipient balance overflow check (defence; extremely unlikely).
+          const recipientBal = chain_get_balance(transfer_recipient_hex);
+          if (
+            transfer_recipient_hex !== v.sender_hex &&
+            recipientBal + amount > tx.U128_MAX
+          ) {
+            status = "failed";
+            error = "STATE_BALANCE_OVERFLOW";
+          } else {
+            events.push({
+              type: "TransferEvent",
+              from: v.sender_hex,
+              to: transfer_recipient_hex,
+              amount: transfer_amount
+            });
+          }
+        }
+      }
+
       const receipt = {
-        status: "success",
-        gas_used: tx.REGISTRATION_GAS_USED,
-        error: null,
+        status: status,
+        gas_used: v.tx.type === tx.TX_TYPE_TRANSFER
+          ? tx.TRANSFER_GAS_USED
+          : tx.REGISTRATION_GAS_USED,
+        error: error,
         at: now(),
         sender_hex: v.sender_hex,
-        signed_bytes_hex: toHex(signedBytes)
+        signed_bytes_hex: toHex(signedBytes),
+        transfer_recipient_hex: transfer_recipient_hex,
+        transfer_amount: transfer_amount,
+        events: events
       };
 
-      // Apply to a COPY, save, and only then report success.
       const current = chainState.chain_state_load();
       let next;
       try {
@@ -250,7 +332,6 @@
       try {
         chainState.chain_state_save(next);
       } catch (e) {
-        // Never report success if persistence failed.
         return { ok: false, error: "CHAIN_STATE_WRITE_FAILED: " + e.message };
       }
 
@@ -271,6 +352,8 @@
       chain_tx_execute,
       chain_submit_tx,
       chain_get_nonce,
+      chain_get_balance,
+      chain_dev_faucet,
       chain_get_user,
       chain_get_receipt,
       chain_get_activity
